@@ -103,3 +103,57 @@ class OpeningEndpointTests(APITestCase):
         ecos = {o["eco_code"] for o in r.data}
         self.assertIn("C00", ecos)  # French — also 1.e4
         self.assertNotIn("D02", ecos)  # London — 1.d4, excluded
+
+
+class TrendAndMetaTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.a = Opening.objects.create(
+            eco_code="B90", name="Sicilian Defense", variation="Najdorf", first_move="e4"
+        )
+        cls.b = Opening.objects.create(
+            eco_code="C00", name="French Defense", variation="", first_move="e4"
+        )
+        jan, feb = date(2024, 1, 1), date(2024, 2, 1)
+        # A: Jan total 100 → Feb total 150 (a +50% mover); Feb white 60%, black 10%.
+        make_snapshot(cls.a, jan, w=60, d=20, b=20)          # total 100
+        make_snapshot(cls.a, feb, w=90, d=45, b=15)          # total 150
+        # B: higher volume overall; Feb white 40%, black 30%.
+        make_snapshot(cls.b, jan, w=80, d=40, b=80)          # total 200
+        make_snapshot(cls.b, feb, w=72, d=54, b=54)          # total 180
+
+    # --- Trend heatmap ---
+    def test_heatmap_months_and_mom_change(self):
+        r = self.client.get("/api/trends/heatmap/?tc=BLITZ&bracket=1600")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["months"], ["2024-01", "2024-02"])
+        row_a = next(x for x in r.data["rows"] if x["opening"]["eco_code"] == "B90")
+        self.assertIsNone(row_a["cells"][0]["pct_change"])   # first month: no prior
+        self.assertEqual(row_a["cells"][1]["pct_change"], 50.0)  # 100 → 150
+
+    def test_heatmap_rows_sorted_by_volume(self):
+        r = self.client.get("/api/trends/heatmap/?tc=BLITZ&bracket=1600")
+        # B volume 380 > A volume 250, so B comes first.
+        self.assertEqual(r.data["rows"][0]["opening"]["eco_code"], "C00")
+
+    def test_heatmap_empty_slice(self):
+        r = self.client.get("/api/trends/heatmap/?tc=CLASSICAL&bracket=2500")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["rows"], [])
+
+    # --- Rating meta ---
+    def test_meta_uses_latest_month_and_ranks_white(self):
+        r = self.client.get("/api/meta/?bracket=1600&color=white&tc=BLITZ")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["month"], "2024-02")
+        # A white 90/150 = 60% beats B white 72/180 = 40%.
+        self.assertEqual(r.data["top_by_win_rate"][0]["opening"]["eco_code"], "B90")
+        self.assertEqual(r.data["top_by_win_rate"][0]["win_rate"], 60.0)
+        # Most common by volume: B (180) > A (150).
+        self.assertEqual(r.data["most_common"][0]["opening"]["eco_code"], "C00")
+
+    def test_meta_black_flips_ranking(self):
+        r = self.client.get("/api/meta/?bracket=1600&color=black&tc=BLITZ")
+        # A black 15/150 = 10%, B black 54/180 = 30% → B on top.
+        self.assertEqual(r.data["top_by_win_rate"][0]["opening"]["eco_code"], "C00")
+        self.assertEqual(r.data["top_by_win_rate"][0]["win_rate"], 30.0)
