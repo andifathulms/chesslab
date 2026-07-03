@@ -1,0 +1,90 @@
+"""
+Opening Explorer sync — pull last month's win/draw/loss stats for every indexed
+opening across time controls and rating brackets into OpeningSnapshot.
+"""
+import logging
+from datetime import date, timedelta
+
+from celery import shared_task
+
+from apps.common.constants import RATING_BRACKETS, TIME_CONTROLS
+from apps.common.lichess import fetch_opening_stats
+from apps.openings.models import Opening, OpeningSnapshot
+
+logger = logging.getLogger(__name__)
+
+MIN_GAMES = 10  # discard low-volume positions
+
+
+def sync_opening_for_month(opening: Opening, snapshot_month: date, month_str: str):
+    """Fetch and upsert all (time_control × bracket) snapshots for one opening."""
+    for tc_name, speeds in TIME_CONTROLS.items():
+        for bracket, ratings in RATING_BRACKETS.items():
+            try:
+                data = fetch_opening_stats(
+                    uci_moves=opening.uci_moves,
+                    speeds=speeds,
+                    ratings=ratings,
+                    since=month_str,
+                    until=month_str,
+                )
+                total = data["white"] + data["draws"] + data["black"]
+                if total < MIN_GAMES:
+                    continue
+                OpeningSnapshot.objects.update_or_create(
+                    opening=opening,
+                    month=snapshot_month,
+                    time_control=tc_name,
+                    rating_bracket=bracket,
+                    defaults={
+                        "white_wins": data["white"],
+                        "draws": data["draws"],
+                        "black_wins": data["black"],
+                        "total_games": total,
+                        "white_win_rate": data["white"] / total,
+                    },
+                )
+            except Exception as e:  # noqa: BLE001 — never let one call kill the run
+                logger.error(
+                    "Failed syncing %s %s %s: %s",
+                    opening.eco_code,
+                    tc_name,
+                    bracket,
+                    e,
+                )
+                continue
+
+
+@shared_task
+def sync_opening_stats_monthly():
+    """
+    Run on the 1st of each month. Fetch last month's stats for all indexed
+    openings. Runs as a single serial task to respect Lichess rate limits.
+    """
+    last_month = date.today().replace(day=1) - timedelta(days=1)
+    snapshot_month = date(last_month.year, last_month.month, 1)
+    month_str = last_month.strftime("%Y-%m")
+
+    qs = Opening.objects.filter(is_indexed=True).order_by("id")
+    logger.info("Explorer sync: %s openings for %s", qs.count(), month_str)
+    for opening in qs:
+        sync_opening_for_month(opening, snapshot_month, month_str)
+    logger.info("Explorer sync complete for %s", month_str)
+
+
+@shared_task
+def backfill_opening_stats(months: int = 6):
+    """
+    Backfill the last N months of stats for all indexed openings. Used once
+    during setup (Build Step 2).
+    """
+    today_first = date.today().replace(day=1)
+    for i in range(1, months + 1):
+        target = today_first
+        for _ in range(i):
+            target = target.replace(day=1) - timedelta(days=1)
+            target = target.replace(day=1)
+        month_str = target.strftime("%Y-%m")
+        logger.info("Backfilling %s", month_str)
+        for opening in Opening.objects.filter(is_indexed=True).order_by("id"):
+            sync_opening_for_month(opening, target, month_str)
