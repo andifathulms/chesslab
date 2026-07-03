@@ -88,15 +88,25 @@ class Command(BaseCommand):
         rows = self._load_rows(options["csv"])
         rows.sort(key=lambda r: (r["eco"], r["name"], r.get("variation", "")))
 
+        # Precompute UCI once so we can both store it and rank by ply count.
+        for row in rows:
+            row["_uci"] = row.get("uci") or pgn_to_uci(row.get("pgn", ""))
+            row["_plies"] = len(row["_uci"].split()) if row["_uci"] else 0
+
+        # Popularity proxy: the broadest, earliest positions (fewest plies) are
+        # the highest-traffic ones, so index the N shortest lines. Ties broken
+        # by ECO order for determinism.
+        ranked = sorted(rows, key=lambda r: (r["_plies"], r["eco"], r["name"]))
+        indexed_ids = {id(r) for r in ranked[: options["index_top"]]}
+
         created, updated = 0, 0
-        for i, row in enumerate(rows):
+        for row in rows:
             pgn = row.get("pgn", "")
-            uci = row.get("uci") or pgn_to_uci(pgn)
             defaults = {
                 "pgn_moves": pgn,
-                "uci_moves": uci,
+                "uci_moves": row["_uci"],
                 "first_move": first_move_label(pgn),
-                "is_indexed": i < options["index_top"],
+                "is_indexed": id(row) in indexed_ids,
             }
             obj, was_created = Opening.objects.update_or_create(
                 eco_code=row["eco"],
