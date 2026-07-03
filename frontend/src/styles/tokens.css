@@ -1,0 +1,23 @@
+/* ChessLab "Board" design system tokens */
+:root {
+  --board-cream: #f0d9b5;
+  --board-dark: #b58863;
+  --surface: #fefcf8;
+  --surface-muted: #f5efe0;
+  --border: #ddd0b8;
+
+  --white-win: #4a9e4a;
+  --draw-neutral: #a89060;
+  --black-win: #c0392b;
+
+  --trend-up: #2196f3;
+  --trend-down: #ff5722;
+  --trend-stable: #9e9e9e;
+
+  --blunder-hot: #c0392b;
+  --blunder-cool: #f5efe0;
+
+  --text-primary: #1a1008;
+  --text-secondary: #6b5b40;
+  --text-muted: #9a8a70;
+}
