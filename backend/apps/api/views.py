@@ -342,6 +342,9 @@ class PulseHistoryView(ListAPIView):
     """/api/pulse/history/ — hourly snapshots over the last 24h."""
 
     serializer_class = ChessPulseSnapshotSerializer
+    # Bounded 24-item feed → return a plain array (the frontend expects one),
+    # not a paginated envelope.
+    pagination_class = None
 
     def get_queryset(self):
         return ChessPulseSnapshot.objects.order_by("-captured_at")[:24]
