@@ -72,7 +72,17 @@ class OpeningDetailSerializer(OpeningSerializer):
         fields = OpeningSerializer.Meta.fields + ["latest_snapshots"]
 
     def get_latest_snapshots(self, obj):
-        snaps = obj.snapshots.order_by("-month")[:20]
+        # Return every snapshot for the latest few months (all time controls ×
+        # brackets), not a flat row cap — otherwise a sparse bracket can drop
+        # out entirely and the detail page's bracket selector shows no data.
+        recent_months = list(
+            obj.snapshots.order_by("-month")
+            .values_list("month", flat=True)
+            .distinct()[:3]
+        )
+        if not recent_months:
+            return []
+        snaps = obj.snapshots.filter(month__in=recent_months).order_by("-month")
         return WinRateSerializer(snaps, many=True).data
 
 

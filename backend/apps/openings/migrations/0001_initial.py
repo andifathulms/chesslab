@@ -1,6 +1,8 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+from apps.common.db import run_pg_sql
+
 
 class Migration(migrations.Migration):
 
@@ -9,9 +11,9 @@ class Migration(migrations.Migration):
     dependencies = []
 
     operations = [
-        migrations.RunSQL(
-            "CREATE EXTENSION IF NOT EXISTS timescaledb;",
-            reverse_sql="SELECT 1;",
+        migrations.RunPython(
+            run_pg_sql("CREATE EXTENSION IF NOT EXISTS timescaledb;"),
+            migrations.RunPython.noop,
         ),
         migrations.CreateModel(
             name="Opening",
@@ -119,9 +121,11 @@ class Migration(migrations.Migration):
             ),
         ),
         # Convert OpeningSnapshot into a TimescaleDB hypertable partitioned on month.
-        migrations.RunSQL(
-            "SELECT create_hypertable('openings_openingsnapshot', 'month', "
-            "if_not_exists => TRUE, migrate_data => TRUE);",
-            reverse_sql="SELECT 1;",
+        migrations.RunPython(
+            run_pg_sql(
+                "SELECT create_hypertable('openings_openingsnapshot', 'month', "
+                "if_not_exists => TRUE, migrate_data => TRUE);"
+            ),
+            migrations.RunPython.noop,
         ),
     ]

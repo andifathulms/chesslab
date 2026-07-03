@@ -1,6 +1,8 @@
 import django.utils.timezone
 from django.db import migrations, models
 
+from apps.common.db import run_pg_sql
+
 
 class Migration(migrations.Migration):
 
@@ -23,9 +25,11 @@ class Migration(migrations.Migration):
             ],
             options={"ordering": ["-captured_at"]},
         ),
-        migrations.RunSQL(
-            "SELECT create_hypertable('pulse_chesspulsesnapshot', 'captured_at', "
-            "if_not_exists => TRUE, migrate_data => TRUE);",
-            reverse_sql="SELECT 1;",
+        migrations.RunPython(
+            run_pg_sql(
+                "SELECT create_hypertable('pulse_chesspulsesnapshot', 'captured_at', "
+                "if_not_exists => TRUE, migrate_data => TRUE);"
+            ),
+            migrations.RunPython.noop,
         ),
     ]
