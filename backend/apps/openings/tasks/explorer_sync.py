@@ -16,6 +16,14 @@ logger = logging.getLogger(__name__)
 MIN_GAMES = 10  # discard low-volume positions
 
 
+def first_of_month(offset: int = 0) -> date:
+    """First day of the month `offset` months before the current month."""
+    d = date.today().replace(day=1)
+    for _ in range(offset):
+        d = (d - timedelta(days=1)).replace(day=1)
+    return d
+
+
 def sync_opening_for_month(opening: Opening, snapshot_month: date, month_str: str):
     """Fetch and upsert all (time_control × bracket) snapshots for one opening."""
     for tc_name, speeds in TIME_CONTROLS.items():
@@ -61,29 +69,23 @@ def sync_opening_stats_monthly():
     Run on the 1st of each month. Fetch last month's stats for all indexed
     openings. Runs as a single serial task to respect Lichess rate limits.
     """
-    last_month = date.today().replace(day=1) - timedelta(days=1)
-    snapshot_month = date(last_month.year, last_month.month, 1)
-    month_str = last_month.strftime("%Y-%m")
-
+    target = first_of_month(1)  # last completed month
+    month_str = target.strftime("%Y-%m")
     qs = Opening.objects.filter(is_indexed=True).order_by("id")
     logger.info("Explorer sync: %s openings for %s", qs.count(), month_str)
     for opening in qs:
-        sync_opening_for_month(opening, snapshot_month, month_str)
+        sync_opening_for_month(opening, target, month_str)
     logger.info("Explorer sync complete for %s", month_str)
 
 
 @shared_task
 def backfill_opening_stats(months: int = 6):
     """
-    Backfill the last N months of stats for all indexed openings. Used once
+    Backfill the last N completed months for all indexed openings. Used once
     during setup (Build Step 2).
     """
-    today_first = date.today().replace(day=1)
-    for i in range(1, months + 1):
-        target = today_first
-        for _ in range(i):
-            target = target.replace(day=1) - timedelta(days=1)
-            target = target.replace(day=1)
+    for offset in range(1, months + 1):
+        target = first_of_month(offset)
         month_str = target.strftime("%Y-%m")
         logger.info("Backfilling %s", month_str)
         for opening in Opening.objects.filter(is_indexed=True).order_by("id"):

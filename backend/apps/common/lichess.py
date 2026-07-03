@@ -57,7 +57,10 @@ def fetch_opening_stats(
     return lichess_get_with_retry(
         f"{settings.LICHESS_EXPLORER}/lichess",
         params={
-            "play": uci_moves,
+            # The Explorer expects comma-separated UCI. We store uci_moves
+            # space-separated (CLAUDE.md convention), so normalize here — passing
+            # the space form silently returns wrong data.
+            "play": ",".join(uci_moves.split()),
             "speeds": ",".join(speeds),
             "ratings": ",".join(str(r) for r in ratings),
             "since": since,
@@ -74,7 +77,7 @@ def fetch_opening_history(uci_moves: str, speeds: list[str]) -> list[dict]:
     """Monthly popularity trend for a position."""
     data = lichess_get_with_retry(
         f"{settings.LICHESS_EXPLORER}/lichess/history",
-        params={"play": uci_moves, "speeds": ",".join(speeds)},
+        params={"play": ",".join(uci_moves.split()), "speeds": ",".join(speeds)},
         delay=EXPLORER_DELAY_SECONDS,
     )
     return data.get("history", [])
