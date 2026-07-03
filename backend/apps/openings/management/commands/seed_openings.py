@@ -105,30 +105,75 @@ class Command(BaseCommand):
             created += was_created
             updated += not was_created
 
-        # Index in a second pass over persisted rows so the count is exact even
-        # when source rows collide on (eco, name, variation) via transposition.
-        # Popularity proxy: mainstream first moves (e4/d4/c4/Nf3) rank above
-        # novelties (Grob, Amar, …) so the sync doesn't waste calls on junk;
-        # within that, the broadest/earliest positions (fewest plies) come first.
-        Opening.objects.update(is_indexed=False)
-        mainstream = {"e4", "d4", "c4", "Nf3"}
-        ranked = sorted(
-            Opening.objects.all(),
-            key=lambda o: (
-                0 if o.first_move in mainstream else 1,
-                len(o.uci_moves.split()),
-                o.eco_code,
-                o.name,
-            ),
-        )
-        top_ids = [o.id for o in ranked[: options["index_top"]]]
-        Opening.objects.filter(id__in=top_ids).update(is_indexed=True)
+        indexed = self._reindex(Opening, options["index_top"])
 
         total = Opening.objects.count()
-        indexed = Opening.objects.filter(is_indexed=True).count()
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seed complete: {created} created, {updated} updated. "
                 f"Total openings={total}, indexed={indexed}."
             )
         )
+
+    def _reindex(self, Opening, index_top: int) -> int:
+        """
+        Curated + fill: always index famous families and key variations, then
+        fill remaining slots by fewest plies among mainstream first moves.
+
+        Run as a second pass over persisted rows so the count is exact even when
+        source rows collide on (eco, name, variation) via transposition.
+        """
+        from apps.openings.curated import CURATED_FAMILIES, CURATED_VARIATIONS
+
+        def plies(o):
+            return len(o.uci_moves.split())
+
+        def shortest(qs):
+            rows = list(qs)
+            return min(rows, key=plies) if rows else None
+
+        curated_ids: set[int] = set()
+        missed = []
+        for name in CURATED_FAMILIES:
+            o = shortest(Opening.objects.filter(name=name))
+            if o:
+                curated_ids.add(o.id)
+            else:
+                missed.append(name)
+        for name, sub in CURATED_VARIATIONS:
+            o = shortest(Opening.objects.filter(name=name, variation__icontains=sub))
+            if o:
+                curated_ids.add(o.id)
+            else:
+                missed.append(f"{name}: {sub}")
+
+        # Fill remaining slots: mainstream first moves (e4/d4/c4/Nf3) rank above
+        # novelties so the sync never wastes calls on the Grob/Amar; within that,
+        # the broadest/earliest positions (fewest plies) come first.
+        mainstream = {"e4", "d4", "c4", "Nf3"}
+        remaining = max(0, index_top - len(curated_ids))
+        pool = sorted(
+            Opening.objects.exclude(id__in=curated_ids),
+            key=lambda o: (
+                0 if o.first_move in mainstream else 1,
+                plies(o),
+                o.eco_code,
+                o.name,
+            ),
+        )
+        fill_ids = {o.id for o in pool[:remaining]}
+
+        Opening.objects.update(is_indexed=False)
+        Opening.objects.filter(id__in=curated_ids | fill_ids).update(is_indexed=True)
+
+        if missed:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"{len(missed)} curated entries had no match: "
+                    f"{', '.join(missed[:8])}{'…' if len(missed) > 8 else ''}"
+                )
+            )
+        self.stdout.write(
+            f"Indexed {len(curated_ids)} curated + {len(fill_ids)} fill."
+        )
+        return Opening.objects.filter(is_indexed=True).count()
