@@ -120,9 +120,15 @@ class Migration(migrations.Migration):
                 name="uniq_snapshot_dimensions",
             ),
         ),
-        # Convert OpeningSnapshot into a TimescaleDB hypertable partitioned on month.
+        # Convert OpeningSnapshot into a TimescaleDB hypertable partitioned on
+        # month. TimescaleDB requires the partition column to be in every unique
+        # index, so drop the id-only primary key first (the composite unique
+        # constraint above includes `month`; Django still uses id as its logical
+        # pk, kept unique by the serial sequence).
         migrations.RunPython(
             run_pg_sql(
+                "ALTER TABLE openings_openingsnapshot "
+                "DROP CONSTRAINT IF EXISTS openings_openingsnapshot_pkey; "
                 "SELECT create_hypertable('openings_openingsnapshot', 'month', "
                 "if_not_exists => TRUE, migrate_data => TRUE);"
             ),

@@ -27,6 +27,8 @@ class Migration(migrations.Migration):
         ),
         migrations.RunPython(
             run_pg_sql(
+                "ALTER TABLE pulse_chesspulsesnapshot "
+                "DROP CONSTRAINT IF EXISTS pulse_chesspulsesnapshot_pkey; "
                 "SELECT create_hypertable('pulse_chesspulsesnapshot', 'captured_at', "
                 "if_not_exists => TRUE, migrate_data => TRUE);"
             ),
