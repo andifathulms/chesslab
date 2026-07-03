@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.Python
+env/
+venv/
+.venv/
+*.log
+
+# Django
+*.sqlite3
+staticfiles/
+media/
+
+# Environment
+.env
+.env.local
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+npm-debug.log*
+yarn-error.log*
+
+# Data dumps (large Lichess files)
+backend/data/lichess_db_puzzle*.csv
+backend/data/*.pgn
+backend/data/*.zst
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
