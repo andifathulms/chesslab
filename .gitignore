@@ -26,8 +26,12 @@ yarn-error.log*
 
 # Data dumps (large Lichess files)
 backend/data/lichess_db_puzzle*.csv
+backend/data/puzzle_sample.csv
 backend/data/*.pgn
 backend/data/*.zst
+
+# Frontend build artifacts
+frontend/tsconfig.tsbuildinfo
 
 # IDE / OS
 .DS_Store
